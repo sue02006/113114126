@@ -1,0 +1,557 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>深海寶箱尋寶｜記憶翻牌小遊戲</title>
+  <style>
+    :root {
+      --navy: #0f233a;
+      --gold: #c29b38;
+      --green: #1b4d3e;
+      --bg: #f1f5f9;
+      --card: #ffffff;
+      --text: #1e293b;
+      --muted: #64748b;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans TC", sans-serif;
+      background-color: var(--bg);
+      color: var(--text);
+    }
+
+    /* 1. 高解析度 Canvas 粒子背景横幅 */
+    .hero {
+      position: relative;
+      width: 100%;
+      height: 220px;
+      background-color: var(--navy);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+    }
+
+    #particle-canvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+      pointer-events: none;
+    }
+
+    .hero-content {
+      position: relative;
+      z-index: 2;
+      text-align: center;
+      padding: 0 16px;
+    }
+
+    .hero-title {
+      margin: 0;
+      color: #ffffff;
+      font-size: clamp(1.6rem, 4vw, 2.3rem);
+      font-weight: 800;
+      letter-spacing: 0.06em;
+      user-select: text;
+    }
+
+    .hero-desc {
+      margin: 8px 0 0;
+      color: var(--gold);
+      font-size: 1rem;
+      font-weight: 600;
+      user-select: text;
+    }
+
+    /* 遊戲主區塊 */
+    .container {
+      max-width: 680px;
+      margin: -30px auto 48px;
+      padding: 0 16px;
+      position: relative;
+      z-index: 5;
+    }
+
+    .board-panel {
+      background: var(--card);
+      border-radius: 20px;
+      padding: 24px;
+      box-shadow: 0 12px 32px rgba(15, 35, 58, 0.1);
+    }
+
+    /* 頂部簡單計分列 */
+    .top-bar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 20px;
+      padding-bottom: 14px;
+      border-bottom: 1px solid #e2e8f0;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .stats {
+      display: flex;
+      gap: 20px;
+      font-size: 1rem;
+      font-weight: 700;
+      color: var(--navy);
+    }
+
+    .stats span {
+      color: var(--gold);
+      font-size: 1.2rem;
+    }
+
+    .btn-restart {
+      padding: 10px 18px;
+      border: none;
+      border-radius: 10px;
+      background: var(--navy);
+      color: #ffffff;
+      font-size: 0.95rem;
+      font-weight: 700;
+      cursor: pointer;
+      transition: background-color 0.2s ease, transform 0.15s ease;
+    }
+
+    .btn-restart:hover {
+      background: #19385c;
+      transform: translateY(-1px);
+    }
+
+    /* 4x4 翻牌網格 */
+    .cards-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 12px;
+    }
+
+    .memory-card {
+      aspect-ratio: 1 / 1;
+      border-radius: 14px;
+      border: 2px solid #cbd5e1;
+      background-color: var(--navy);
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 8px;
+      position: relative;
+      transition: transform 0.2s ease, background-color 0.25s ease, border-color 0.25s ease, box-shadow 0.25s ease;
+    }
+
+    /* 蓋牌狀態：顯示問號 */
+    .memory-card.hidden-card::after {
+      content: "?";
+      font-size: 2rem;
+      font-weight: 800;
+      color: var(--gold);
+    }
+
+    .memory-card.hidden-card:hover {
+      transform: translateY(-3px);
+      border-color: var(--gold);
+      box-shadow: 0 8px 18px rgba(15, 35, 58, 0.18);
+    }
+
+    /* 翻開狀態 */
+    .memory-card.revealed,
+    .memory-card.matched {
+      background-color: #ffffff;
+      border-color: var(--gold);
+      cursor: default;
+    }
+
+    .memory-card.matched {
+      background-color: #f0fdf4;
+      border-color: var(--green);
+    }
+
+    /* 2. 極簡線條 SVG 規範：viewBox="0 0 24 24"、48x48、深藍過渡暖金並放大 */
+    .treasure-svg {
+      width: 48px;
+      height: 48px;
+      color: #0f233a;
+      transition: color 0.3s ease, transform 0.3s ease;
+      display: none;
+    }
+
+    .memory-card.revealed .treasure-svg,
+    .memory-card.matched .treasure-svg {
+      display: block;
+    }
+
+    .memory-card:hover .treasure-svg {
+      color: #c29b38;
+      transform: scale(1.12);
+    }
+
+    .card-label {
+      display: none;
+      margin-top: 6px;
+      font-size: 0.85rem;
+      font-weight: 700;
+      color: var(--navy);
+    }
+
+    .memory-card.revealed .card-label,
+    .memory-card.matched .card-label {
+      display: block;
+    }
+
+    /* 過關結算與 3. 無障礙 SVG 路徑描邊動畫 */
+    .win-box {
+      margin-top: 24px;
+      padding: 20px;
+      border-radius: 14px;
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      text-align: center;
+      display: none;
+    }
+
+    .win-box.show {
+      display: block;
+    }
+
+    .win-title {
+      margin: 8px 0 4px;
+      font-size: 1.25rem;
+      font-weight: 800;
+      color: var(--green);
+    }
+
+    .win-sub {
+      margin: 0 0 14px;
+      font-size: 0.92rem;
+      color: var(--muted);
+    }
+
+    .success-svg {
+      width: 88px;
+      height: 88px;
+      overflow: visible;
+    }
+
+    .success-circle {
+      fill: none;
+      stroke: #1b4d3e;
+      stroke-width: 6;
+      stroke-linecap: round;
+      stroke-dasharray: 277;
+      stroke-dashoffset: 277;
+      transform: rotate(-90deg);
+      transform-origin: 50% 50%;
+    }
+
+    .success-check {
+      fill: none;
+      stroke: #1b4d3e;
+      stroke-width: 6;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      stroke-dasharray: 70;
+      stroke-dashoffset: 70;
+    }
+
+    .success-svg.animate .success-circle {
+      animation: drawCircle 0.8s cubic-bezier(0.65, 0, 0.45, 1) forwards;
+    }
+
+    .success-svg.animate .success-check {
+      animation: drawCheck 0.5s cubic-bezier(0.65, 0, 0.45, 1) 0.8s forwards;
+    }
+
+    @keyframes drawCircle {
+      to { stroke-dashoffset: 0; }
+    }
+
+    @keyframes drawCheck {
+      to { stroke-dashoffset: 0; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .success-svg.animate .success-circle,
+      .success-svg.animate .success-check {
+        animation: none !important;
+        stroke-dashoffset: 0 !important;
+      }
+      .treasure-svg,
+      .memory-card {
+        transition: none !important;
+      }
+    }
+
+    .btn-replay {
+      padding: 8px 16px;
+      border: 1.5px solid var(--green);
+      border-radius: 8px;
+      background: #ffffff;
+      color: var(--green);
+      font-size: 0.88rem;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .btn-replay:hover {
+      background: var(--green);
+      color: #ffffff;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- 1. 高解析度 Canvas 粒子背景 -->
+  <header class="hero">
+    <canvas id="particle-canvas"></canvas>
+    <div class="hero-content">
+      <h1 class="hero-title">深海寶箱尋寶</h1>
+      <p class="hero-desc">翻開兩張卡片，找到一模一樣的寶物就得分！</p>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="board-panel">
+      <div class="top-bar">
+        <div class="stats">
+          <div>已找到：<span id="matched-count">0</span> / 8 組</div>
+          <div>翻牌次數：<span id="moves-count">0</span> 次</div>
+        </div>
+        <button type="button" class="btn-restart" id="restart-btn">重新洗牌</button>
+      </div>
+
+      <!-- 卡片遊戲區 -->
+      <div class="cards-grid" id="cards-grid"></div>
+
+      <!-- 3. 過關打勾描邊動畫區 -->
+      <div class="win-box" id="win-box">
+        <svg id="success-svg" class="success-svg" viewBox="0 0 100 100" role="img" aria-label="全部配對成功">
+          <circle class="success-circle" cx="50" cy="50" r="44" />
+          <path class="success-check" d="M30 52 L44 66 L72 36" />
+        </svg>
+        <h2 class="win-title">恭喜尋寶成功！</h2>
+        <p class="win-sub" id="win-summary">你總共花了 0 次翻牌找到所有寶藏！</p>
+        <button type="button" class="btn-replay" id="replay-btn">重新播放打勾動畫</button>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    /* =========================================================
+       1. 高解析度 Canvas 粒子動畫（50 顆白與暖金微粒）
+       ========================================================= */
+    (function initCanvas() {
+      const canvas = document.getElementById("particle-canvas");
+      const ctx = canvas.getContext("2d");
+      const COUNT = 50;
+      let w = 0, h = 0, dots = [];
+
+      function resize() {
+        const rect = canvas.parentElement.getBoundingClientRect();
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        w = rect.width;
+        h = rect.height;
+        canvas.width = Math.floor(w * dpr);
+        canvas.height = Math.floor(h * dpr);
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      }
+
+      function spawn(randomY) {
+        const gold = Math.random() > 0.5;
+        return {
+          x: Math.random() * w,
+          y: randomY ? Math.random() * h : h + 8,
+          r: 1.5 + Math.random() * 2.5,
+          vy: 0.3 + Math.random() * 0.6,
+          vx: (Math.random() - 0.5) * 0.3,
+          fill: gold ? "rgba(194, 155, 56, 0.65)" : "rgba(255, 255, 255, 0.45)"
+        };
+      }
+
+      function loop() {
+        ctx.clearRect(0, 0, w, h);
+        for (let i = 0; i < dots.length; i++) {
+          const d = dots[i];
+          d.y -= d.vy;
+          d.x += d.vx;
+          if (d.y < -8) dots[i] = spawn(false);
+          if (d.x < 0) d.x = w;
+          if (d.x > w) d.x = 0;
+          ctx.beginPath();
+          ctx.arc(d.x, d.y, d.r, 0, Math.PI * 2);
+          ctx.fillStyle = d.fill;
+          ctx.fill();
+        }
+        requestAnimationFrame(loop);
+      }
+
+      window.addEventListener("resize", resize);
+      resize();
+      dots = Array.from({ length: COUNT }, () => spawn(true));
+      loop();
+    })();
+
+    /* =========================================================
+       2. 極簡線條 SVG 寶物資料與翻牌配對遊戲邏輯
+       ========================================================= */
+    const TREASURES = [
+      {
+        id: "star",
+        name: "海星",
+        svg: `<polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" />`
+      },
+      {
+        id: "diamond",
+        name: "鑽石",
+        svg: `<polygon points="6 3 18 3 22 9 12 21 2 9 6 3" /><path d="M2 9h20" /><path d="M12 21L8 9l4-6 4 6-4 12" />`
+      },
+      {
+        id: "anchor",
+        name: "船錨",
+        svg: `<circle cx="12" cy="5" r="3" /><path d="M12 22V8" /><path d="M5 12H2a10 10 0 0 0 20 0h-3" />`
+      },
+      {
+        id: "crown",
+        name: "皇冠",
+        svg: `<path d="M2 18h20" /><path d="M4 18L2 7l5 4 5-7 5 7 5-4-2 11z" />`
+      },
+      {
+        id: "compass",
+        name: "羅盤",
+        svg: `<circle cx="12" cy="12" r="9" /><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76" />`
+      },
+      {
+        id: "heart",
+        name: "紅心",
+        svg: `<path d="M12 20.5C12 20.5 3 14.5 3 8.5A4.5 4.5 0 0 1 12 6a4.5 4.5 0 0 1 9 2.5c0 6-9 12-9 12z" />`
+      },
+      {
+        id: "moon",
+        name: "新月",
+        svg: `<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />`
+      },
+      {
+        id: "sun",
+        name: "太陽",
+        svg: `<circle cx="12" cy="12" r="4" /><path d="M12 2v2" /><path d="M12 20v2" /><path d="M4.93 4.93l1.41 1.41" /><path d="M17.66 17.66l1.41 1.41" /><path d="M2 12h2" /><path d="M20 12h2" /><path d="M4.93 19.07l1.41-1.41" /><path d="M17.66 6.34l1.41-1.41" />`
+      }
+    ];
+
+    const gridEl = document.getElementById("cards-grid");
+    const matchedEl = document.getElementById("matched-count");
+    const movesEl = document.getElementById("moves-count");
+    const winBox = document.getElementById("win-box");
+    const winSummary = document.getElementById("win-summary");
+    const successSvg = document.getElementById("success-svg");
+
+    let flippedCards = [];
+    let matchedPairs = 0;
+    let moves = 0;
+    let lockBoard = false;
+
+    function playCheckAnimation() {
+      successSvg.classList.remove("animate");
+      void successSvg.offsetWidth;
+      successSvg.classList.add("animate");
+    }
+
+    function initGame() {
+      flippedCards = [];
+      matchedPairs = 0;
+      moves = 0;
+      lockBoard = false;
+      matchedEl.textContent = "0";
+      movesEl.textContent = "0";
+      winBox.classList.remove("show");
+      successSvg.classList.remove("animate");
+
+      // 複製成 8 對共 16 張並隨機洗牌
+      const deck = [...TREASURES, ...TREASURES].sort(() => Math.random() - 0.5);
+      gridEl.innerHTML = "";
+
+      deck.forEach(item => {
+        const card = document.createElement("button");
+        card.type = "button";
+        card.className = "memory-card hidden-card";
+        card.dataset.id = item.id;
+        card.setAttribute("aria-label", "蓋著的寶箱卡片");
+
+        card.innerHTML = `
+          <svg class="treasure-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true">
+            ${item.svg}
+          </svg>
+          <span class="card-label">${item.name}</span>
+        `;
+
+        card.addEventListener("click", () => handleFlip(card, item.name));
+        gridEl.appendChild(card);
+      });
+    }
+
+    function handleFlip(card, itemName) {
+      if (lockBoard) return;
+      if (card.classList.contains("revealed") || card.classList.contains("matched")) return;
+
+      card.classList.remove("hidden-card");
+      card.classList.add("revealed");
+      card.setAttribute("aria-label", itemName);
+      flippedCards.push(card);
+
+      if (flippedCards.length === 2) {
+        moves++;
+        movesEl.textContent = moves;
+        checkMatch();
+      }
+    }
+
+    function checkMatch() {
+      const [first, second] = flippedCards;
+      const isMatch = first.dataset.id === second.dataset.id;
+
+      if (isMatch) {
+        first.classList.remove("revealed");
+        second.classList.remove("revealed");
+        first.classList.add("matched");
+        second.classList.add("matched");
+        flippedCards = [];
+        matchedPairs++;
+        matchedEl.textContent = matchedPairs;
+
+        if (matchedPairs === TREASURES.length) {
+          winSummary.textContent = `你總共花了 ${moves} 次翻牌找到所有寶藏！`;
+          winBox.classList.add("show");
+          playCheckAnimation();
+        }
+      } else {
+        lockBoard = true;
+        setTimeout(() => {
+          first.classList.remove("revealed");
+          second.classList.remove("revealed");
+          first.classList.add("hidden-card");
+          second.classList.add("hidden-card");
+          first.setAttribute("aria-label", "蓋著的寶箱卡片");
+          second.setAttribute("aria-label", "蓋著的寶箱卡片");
+          flippedCards = [];
+          lockBoard = false;
+        }, 750);
+      }
+    }
+
+    document.getElementById("restart-btn").addEventListener("click", initGame);
+    document.getElementById("replay-btn").addEventListener("click", playCheckAnimation);
+
+    initGame();
+  </script>
+</body>
+</html>
